@@ -7,12 +7,12 @@ export const Route = createFileRoute("/upload")({
       { title: "Upload dataset | LASSO MATRIX" },
       {
         name: "description",
-        content: "Upload CSV and Excel datasets for real Python profiling and LASSO imputation.",
+        content: "Upload CSV and Excel datasets for in-browser profiling and LASSO imputation.",
       },
       { property: "og:title", content: "Upload dataset | LASSO MATRIX" },
       {
         property: "og:description",
-        content: "Upload CSV and Excel datasets for real Python profiling and LASSO imputation.",
+        content: "Upload CSV and Excel datasets for in-browser profiling and LASSO imputation.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },

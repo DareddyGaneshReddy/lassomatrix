@@ -21,23 +21,27 @@ import {
   LayoutDashboard,
   Menu,
   Network,
-  Settings2,
   ShieldCheck,
   SlidersHorizontal,
   Upload,
   Workflow,
   X,
-  Cable,
   Loader2,
-  RotateCw,
+  LogOut,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { WorkspaceContext, type Workspace } from "./workspace-context";
+import type { User } from "@supabase/supabase-js";
+import { supabase } from "@/integrations/supabase/client";
+import { AuthScreen } from "./auth-screen";
+import { parseBuffer } from "@/engine/parse";
+import { profileTable } from "@/engine/profile";
+import { toCsv, toPdf, toXlsx } from "@/engine/exports";
+import type { Cell, Table } from "@/engine/types";
 import {
-  defaultApiUrl,
   defaultConfig,
-  normalizeUrl,
-  request,
+  triggerDownload,
+  type Preview,
   type Dataset,
   type Job,
   type ModelConfig,
@@ -53,157 +57,194 @@ const nav = [
   { to: "/processing", label: "Processing", icon: Workflow },
   { to: "/results", label: "Results & exports", icon: FileOutput },
 ] as const;
+type JobRow = {
+  id: string; dataset_id: string; name: string; status: string; created_at: string;
+  logs: unknown; results: unknown; error: string | null; output_path: string | null;
+};
+function toJob(r: JobRow): Job {
+  const results = (r.results as Results | null) ?? undefined;
+  return {
+    id: r.id, dataset_id: r.dataset_id, name: r.name, created: new Date(r.created_at).getTime() / 1000,
+    status: r.status, stage: r.status === "completed" ? "Excel export" : r.status,
+    progress: r.status === "completed" ? 100 : 0,
+    completed_stages: r.status === "completed" ? STAGES : [],
+    logs: (r.logs as Job["logs"]) ?? [], columns_processed: results?.columns_processed ?? 0,
+    values_imputed: results?.imputed ?? 0, error: r.error ?? undefined, results,
+  };
+}
+const STAGES = ["Upload validation", "Dataset profiling", "Data preprocessing", "Feature selection", "LASSO model training", "Missing-value prediction", "Model validation", "Dataset reconstruction", "Excel export"];
+const MAX_UPLOAD_MB = 50;
+
 export function WorkspaceProvider({ children }: { children: ReactNode }) {
-  const [apiUrl, setApiUrl] = useState(defaultApiUrl);
-  const [session, setSession] = useState("");
-  const [connected, setConnected] = useState(false);
+  const [user, setUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
   const [checking, setChecking] = useState(false);
-  const [maxUpload, setMaxUpload] = useState(50);
   const [dataset, setDataset] = useState<Dataset | null>(null);
   const [config, setConfig] = useState(defaultConfig);
   const [job, setJob] = useState<Job | null>(null);
   const [results, setResults] = useState<Results | null>(null);
   const [history, setHistory] = useState<Job[]>([]);
   const [error, setError] = useState("");
-  const [connectionOpen, setConnectionOpen] = useState(false);
-  const [draftUrl, setDraftUrl] = useState(defaultApiUrl);
   const [mobileNav, setMobileNav] = useState(false);
   const [notifications, setNotifications] = useState(false);
   const location = useLocation();
-  const lastJob = useRef<string | null>(null);
+  const table = useRef<{ datasetId: string; table: Table } | null>(null);
+  const output = useRef<{ jobId: string; rows: Cell[][] } | null>(null);
+  const worker = useRef<Worker | null>(null);
   useEffect(() => {
-    let id = sessionStorage.getItem("lasso-session");
-    if (!id) {
-      id = crypto.randomUUID();
-      sessionStorage.setItem("lasso-session", id);
-    }
-    setSession(id);
-    const saved = localStorage.getItem("lasso-api-url") || defaultApiUrl;
-    setApiUrl(saved);
-    setDraftUrl(saved);
+    const { data } = supabase.auth.onAuthStateChange((_e, session) => {
+      setUser(session?.user ?? null);
+      setAuthReady(true);
+    });
+    void supabase.auth.getUser().then(({ data: d }) => { setUser(d.user); setAuthReady(true); });
+    return () => data.subscription.unsubscribe();
   }, []);
   const refresh = useCallback(async () => {
-    if (!apiUrl || !session) return;
+    if (!user) return;
     setChecking(true);
-    try {
-      const health = await request<{ status: string; max_upload_mb: number }>(
-        apiUrl,
-        session,
-        "/api/health",
-      );
-      setConnected(health.status === "ok");
-      setMaxUpload(health.max_upload_mb);
-      setHistory(await request<Job[]>(apiUrl, session, "/api/jobs"));
-      setError("");
-    } catch {
-      setConnected(false);
-      setError(
-        "Python server is unavailable. Start the server and check its address and allowed origins.",
-      );
-    } finally {
-      setChecking(false);
-    }
-  }, [apiUrl, session]);
-  useEffect(() => {
-    void refresh();
-  }, [refresh]);
-  useEffect(() => {
-    setMobileNav(false);
-  }, [location.pathname]);
-  const selectJob = useCallback(
-    async (id: string) => {
-      try {
-        const status = await request<Job>(apiUrl, session, `/api/jobs/${id}`);
-        setJob(status);
-        if (status.status === "completed")
-          setResults(await request<Results>(apiUrl, session, `/api/jobs/${id}/results`));
-        else setResults(null);
-      } catch (e) {
-        setError(e instanceof Error ? e.message : "Cannot load job.");
-      }
-    },
-    [apiUrl, session],
-  );
-  useEffect(() => {
-    if (!job || !["queued", "processing"].includes(job.status)) return;
-    const timer = setInterval(() => {
-      void selectJob(job.id);
-    }, 1500);
-    return () => clearInterval(timer);
-  }, [job, selectJob]);
-  useEffect(() => {
-    if (job?.status === "completed" && lastJob.current !== job.id) {
-      lastJob.current = job.id;
-      void refresh();
-    }
-  }, [job, refresh]);
+    const { data, error: e } = await supabase.from("jobs").select("*").order("created_at", { ascending: false }).limit(50);
+    setChecking(false);
+    if (e) return setError("Could not load your saved jobs.");
+    setHistory((data as JobRow[]).map(toJob));
+  }, [user]);
+  useEffect(() => { void refresh(); }, [refresh]);
+  useEffect(() => { setMobileNav(false); }, [location.pathname]);
+  useEffect(() => () => worker.current?.terminate(), []);
+
+  const loadTable = useCallback(async (datasetId: string) => {
+    if (table.current?.datasetId === datasetId) return table.current.table;
+    const { data: row, error: e } = await supabase.from("datasets").select("*").eq("id", datasetId).single();
+    if (e || !row) throw new Error("Saved dataset not found.");
+    const file = await supabase.storage.from("datasets").download(row.file_path);
+    if (file.error) throw new Error("Could not download the saved dataset.");
+    const t = parseBuffer(await file.data.arrayBuffer(), row.name);
+    table.current = { datasetId, table: t };
+    setDataset({ id: row.id, name: row.name, size: Number(row.size), profile: row.profile as unknown as Dataset["profile"] });
+    return t;
+  }, []);
+
+  const uploadFile = async (file: File, progress: (stage: string) => void) => {
+    if (!user) throw new Error("Sign in first.");
+    progress("Reading file");
+    const buffer = await file.arrayBuffer();
+    const t = parseBuffer(buffer, file.name);
+    progress("Profiling");
+    const profile = profileTable(t, file.size);
+    progress("Saving to your account");
+    const path = `${user.id}/${crypto.randomUUID()}/${file.name.replace(/[^\w.-]+/g, "_")}`;
+    const up = await supabase.storage.from("datasets").upload(path, file);
+    if (up.error) throw new Error("Could not save the file to your account.");
+    const { data, error: e } = await supabase.from("datasets")
+      .insert({ name: file.name, size: file.size, file_path: path, profile: profile as never })
+      .select("id").single();
+    if (e || !data) throw new Error("Could not save the dataset record.");
+    table.current = { datasetId: data.id, table: t };
+    setDataset({ id: data.id, name: file.name, size: file.size, profile });
+    setJob(null);
+    setResults(null);
+  };
+
+  const getPreview = useCallback((page: number): Preview | null => {
+    const t = table.current;
+    if (!t || t.datasetId !== dataset?.id) return null;
+    const rows = t.table.rows.slice((page - 1) * 20, page * 20).map((r) =>
+      Object.fromEntries(t.table.columns.map((c, j) => [c, r[j]])));
+    return { rows, columns: t.table.columns, total: t.table.rows.length, notice: "Missing cells are shown blank. Values are exactly as read from your file." };
+  }, [dataset?.id]);
+
   const startJob = async () => {
-    if (!dataset || !connected) {
-      setError("Upload a dataset and connect the Python server first.");
-      return;
-    }
+    if (!dataset || !user) { setError("Upload a dataset first."); return; }
     try {
       setError("");
       setResults(null);
-      const response = await request<{ id: string }>(apiUrl, session, "/api/jobs", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ dataset_id: dataset.id, config }),
-      });
-      await selectJob(response.id);
+      const t = await loadTable(dataset.id);
+      const { data: row, error: e } = await supabase.from("jobs")
+        .insert({ dataset_id: dataset.id, name: dataset.name, status: "processing", config: config as never })
+        .select("*").single();
+      if (e || !row) throw new Error("Could not create the job.");
+      const logs: Job["logs"] = [{ time: Date.now() / 1000, message: "Analysis started in your browser." }];
+      const base = toJob(row as JobRow);
+      const done = new Set(["Upload validation", "Dataset profiling"]);
+      setJob({ ...base, stage: "Data preprocessing", progress: 5, logs: [...logs], completed_stages: [...done] });
+      worker.current?.terminate();
+      const w = new Worker(new URL("../../engine/worker.ts", import.meta.url), { type: "module" });
+      worker.current = w;
+      w.onmessage = async (m) => {
+        const msg = m.data;
+        if (msg.type === "progress") {
+          logs.push({ time: Date.now() / 1000, message: msg.message });
+          setJob((j) => {
+            if (!j) return j;
+            if (j.stage !== msg.stage) done.add(j.stage);
+            return { ...j, stage: msg.stage, progress: msg.progress, logs: [...logs], columns_processed: msg.done, completed_stages: [...done] };
+          });
+        } else if (msg.type === "error") {
+          w.terminate();
+          await supabase.from("jobs").update({ status: "failed", error: msg.message, logs: logs as never }).eq("id", row.id);
+          setJob((j) => j && { ...j, status: "failed", error: msg.message });
+          void refresh();
+        } else if (msg.type === "done") {
+          w.terminate();
+          const res = msg.results as Results;
+          output.current = { jobId: row.id, rows: msg.rows };
+          logs.push({ time: Date.now() / 1000, message: "Saving cleaned dataset to your account." });
+          const outPath = `${user.id}/jobs/${row.id}.csv`;
+          const up = await supabase.storage.from("datasets").upload(outPath, new Blob([toCsv(t.columns, msg.rows)], { type: "text/csv" }));
+          logs.push({ time: Date.now() / 1000, message: up.error ? "Cleaned file could not be saved; download it now." : "Job completed." });
+          await supabase.from("jobs").update({ status: "completed", results: res as never, logs: logs as never, output_path: up.error ? null : outPath }).eq("id", row.id);
+          setJob((j) => j && { ...j, status: "completed", stage: "Excel export", progress: 100, logs: [...logs], completed_stages: STAGES, columns_processed: res.columns_processed, values_imputed: res.imputed, results: res });
+          setResults(res);
+          void refresh();
+        }
+      };
+      w.onerror = (ev) => { setError(ev.message || "Processing failed."); setJob((j) => j && { ...j, status: "failed", error: ev.message }); };
+      w.postMessage({ table: t, config });
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not start processing.");
     }
   };
-  const saveConnection = async () => {
-    try {
-      const url = normalizeUrl(draftUrl);
-      setChecking(true);
-      const health = await request<{ status: string; max_upload_mb: number }>(
-        url,
-        session,
-        "/api/health",
-      );
-      if (health.status !== "ok") throw new Error("Unexpected health response.");
-      localStorage.setItem("lasso-api-url", url);
-      setApiUrl(url);
-      setConnected(true);
-      setMaxUpload(health.max_upload_mb);
-      setDataset(null);
-      setJob(null);
-      setResults(null);
-      setError("");
-      setConnectionOpen(false);
-    } catch (e) {
-      setError(
-        e instanceof Error
-          ? e.message
-          : "Connection failed. Check that the Python server is running.",
-      );
-    } finally {
-      setChecking(false);
+
+  const selectJob = useCallback(async (id: string) => {
+    const { data, error: e } = await supabase.from("jobs").select("*").eq("id", id).single();
+    if (e || !data) return setError("Cannot load job.");
+    const j = toJob(data as JobRow);
+    setJob(j);
+    setResults(j.status === "completed" ? j.results ?? null : null);
+    try { await loadTable(j.dataset_id); } catch { /* dataset metadata optional for results */ }
+  }, [loadTable]);
+
+  const download = async (format: "xlsx" | "csv" | "pdf") => {
+    if (!job || !results) throw new Error("No completed job selected.");
+    const base = (dataset?.name ?? "dataset").replace(/\.[^.]+$/, "");
+    if (format === "pdf") return triggerDownload(await toPdf(dataset?.name ?? job.name, results), `${base}-lasso-report.pdf`);
+    let rows = output.current?.jobId === job.id ? output.current.rows : null;
+    const t = await loadTable(job.dataset_id);
+    if (!rows) {
+      const { data } = await supabase.from("jobs").select("output_path").eq("id", job.id).single();
+      if (!data?.output_path) throw new Error("The cleaned file for this job was not saved.");
+      const f = await supabase.storage.from("datasets").download(data.output_path);
+      if (f.error) throw new Error("Could not download the cleaned file.");
+      rows = parseBuffer(await f.data.arrayBuffer(), "out.csv").rows;
+      output.current = { jobId: job.id, rows };
     }
+    if (format === "csv") triggerDownload(new Blob([toCsv(t.columns, rows)], { type: "text/csv" }), `${base}-cleaned.csv`);
+    else triggerDownload(toXlsx(t.columns, rows, results), `${base}-cleaned.xlsx`);
   };
+
+  const signOut = async () => {
+    worker.current?.terminate();
+    await supabase.auth.signOut();
+    table.current = null; output.current = null;
+    setDataset(null); setJob(null); setResults(null); setHistory([]);
+  };
+
   const value: Workspace = {
-    apiUrl,
-    session,
-    connected,
-    checking,
-    maxUpload,
-    dataset,
-    setDataset,
-    config,
-    setConfig,
-    job,
-    results,
-    history,
-    error,
-    setError,
-    startJob,
-    selectJob,
-    refresh,
-    showConnection: () => setConnectionOpen(true),
+    email: user?.email ?? "", connected: !!user, checking, maxUpload: MAX_UPLOAD_MB,
+    dataset, setDataset, uploadFile, getPreview, download, config, setConfig, job, results, history,
+    error, setError, startJob, selectJob, refresh, signOut,
   };
+  if (!authReady) return <div className="auth-screen"><Loader2 className="animate-spin" /></div>;
+  if (!user) return <AuthScreen />;
   const current = nav.find((n) => n.to === location.pathname)?.label || "About LASSO MATRIX";
   return (
     <WorkspaceContext.Provider value={value}>
@@ -266,14 +307,14 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
                 <ArrowUpRight size={15} className="ml-auto" />
               </Link>
             </Button>
-            <Button variant="ghost" className="nav-item" onClick={() => setConnectionOpen(true)}>
-              <Settings2 size={18} />
-              Server settings
+            <Button variant="ghost" className="nav-item" onClick={() => void signOut()}>
+              <LogOut size={18} />
+              Sign out
             </Button>
             <div className="profile">
-              <span className="profile-avatar">R</span>
+              <span className="profile-avatar">{(user.email ?? "R")[0]!.toUpperCase()}</span>
               <span>
-                Researcher<small>Research workspace</small>
+                Researcher<small>{user.email}</small>
               </span>
               <ShieldCheck size={17} />
             </div>
@@ -297,15 +338,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
               <span>{current}</span>
             </div>
             <div className="flex items-center gap-3">
-              <Button
-                variant="ghost"
-                className="connection-pill"
-                onClick={() => setConnectionOpen(true)}
-              >
-                <span className={`status-dot ${connected ? "online" : ""}`} />
-                {checking ? "Checking server" : connected ? "Python connected" : "Backend offline"}
-                <ChevronDown size={13} />
-              </Button>
+              <span className="connection-pill">
+                <span className="status-dot online" />
+                Saved to your account
+              </span>
               <div className="notification-wrap">
                 <Button
                   variant="ghost"
@@ -319,15 +355,15 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
                   <div className="notification-panel">
                     <strong>Notifications</strong>
                     <p>{job ? `${job.name}: ${job.status}` : "No processing activity yet."}</p>
-                    {!connected && <p>Python server is not connected.</p>}
+                    
                   </div>
                 )}
               </div>
-              <span className="top-avatar">R</span>
+              <span className="top-avatar">{(user.email ?? "R")[0]!.toUpperCase()}</span>
             </div>
           </header>
           <main className="page-content">
-            {error && !connectionOpen && (
+            {error && (
               <div role="alert" className="error-banner">
                 <Activity size={17} />
                 <span>{error}</span>
@@ -352,70 +388,6 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
             </span>
           </footer>
         </div>
-        {connectionOpen && (
-          <div className="modal-backdrop">
-            <section
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="connection-title"
-              className="connection-modal"
-            >
-              <div className="flex items-center justify-between">
-                <span className="icon-tile">
-                  <Cable />
-                </span>
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  aria-label="Close server settings"
-                  onClick={() => setConnectionOpen(false)}
-                >
-                  <X />
-                </Button>
-              </div>
-              <h2 id="connection-title">Connect your Python server</h2>
-              <p>
-                All profiling, LASSO training, and exports run on your independent Python server. No
-                results are simulated.
-              </p>
-              <label className="field-label" htmlFor="server-address">
-                Server address
-              </label>
-              <input
-                id="server-address"
-                className="text-field"
-                type="url"
-                value={draftUrl}
-                onChange={(e) => setDraftUrl(e.target.value)}
-                placeholder="https://your-python-server.example.com"
-              />
-              <div className="setup-code">
-                <small>LOCAL DEVELOPMENT</small>
-                <code>
-                  cd backend
-                  <br />
-                  pip install -r requirements.txt
-                  <br />
-                  uvicorn app.main:app --port 8000
-                </code>
-              </div>
-              <p className="small-note">
-                Local address: http://localhost:8000. For a published app, use an HTTPS Python host
-                and allow this app’s origin in LASSO_CORS_ORIGINS. Sessions expire after 24 hours by
-                default.
-              </p>
-              {error && (
-                <div className="inline-error" role="alert">
-                  {error}
-                </div>
-              )}
-              <Button className="w-full" disabled={checking || !draftUrl} onClick={saveConnection}>
-                {checking ? <Loader2 className="animate-spin" /> : <Cable />}
-                {checking ? "Connecting…" : "Test & connect"}
-              </Button>
-            </section>
-          </div>
-        )}
       </div>
     </WorkspaceContext.Provider>
   );

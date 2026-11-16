@@ -1,14 +1,16 @@
 import { createContext, useContext } from "react";
-import type { Dataset, Job, ModelConfig, Results } from "@/services/matrix-api";
+import type { Dataset, Job, ModelConfig, Preview, Results } from "@/services/matrix-api";
 
 export interface Workspace {
-  apiUrl: string;
-  session: string;
+  email: string;
   connected: boolean;
   checking: boolean;
   maxUpload: number;
   dataset: Dataset | null;
   setDataset: (dataset: Dataset | null) => void;
+  uploadFile: (file: File, progress: (stage: string) => void) => Promise<void>;
+  getPreview: (page: number) => Preview | null;
+  download: (format: "xlsx" | "csv" | "pdf") => Promise<void>;
   config: ModelConfig;
   setConfig: (config: ModelConfig) => void;
   job: Job | null;
@@ -19,7 +21,7 @@ export interface Workspace {
   startJob: () => Promise<void>;
   selectJob: (id: string) => Promise<void>;
   refresh: () => Promise<void>;
-  showConnection: () => void;
+  signOut: () => Promise<void>;
 }
 
 // Keep context identity separate from the refreshable provider component.

@@ -7,12 +7,12 @@ export const Route = createFileRoute("/processing")({
       { title: "Processing workspace | LASSO MATRIX" },
       {
         name: "description",
-        content: "Monitor real Python LASSO training, validation, reconstruction, and exports.",
+        content: "Monitor real LASSO training, validation, reconstruction, and exports.",
       },
       { property: "og:title", content: "Processing workspace | LASSO MATRIX" },
       {
         property: "og:description",
-        content: "Monitor real Python LASSO training, validation, reconstruction, and exports.",
+        content: "Monitor real LASSO training, validation, reconstruction, and exports.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },

@@ -38,10 +38,8 @@ import { Button } from "@/components/ui/button";
 import { useWorkspace } from "./workspace-context";
 import {
   defaultConfig,
-  downloadExport,
-  request,
-  uploadDataset,
   validateFile,
+  type Preview,
   type ColumnResult,
 } from "@/services/matrix-api";
 import matrixImage from "@/assets/matrix-network.jpg";
@@ -127,7 +125,7 @@ function Metric({
   );
 }
 export function OverviewPage() {
-  const { history, connected, checking, showConnection, selectJob, dataset } = useWorkspace();
+  const { history, connected, checking, selectJob, dataset } = useWorkspace();
   const completed = history.filter((j) => j.status === "completed" && j.results);
   const navigate = useNavigate();
   const records = completed.reduce((s, j) => s + (j.results?.rows || 0), 0);
@@ -206,7 +204,7 @@ export function OverviewPage() {
         <Metric
           label="Datasets processed"
           value={format(completed.length)}
-          hint={completed.length ? "Completed in this session" : "Ready for your first dataset"}
+          hint={completed.length ? "Saved to your account" : "Ready for your first dataset"}
           icon={Database}
         />
         <Metric
@@ -360,10 +358,10 @@ export function OverviewPage() {
           <div className="system-line">
             <span>
               <Network size={17} />
-              Python ML backend
+              Analysis engine
             </span>
             <span className={`status-label ${connected ? "completed" : "offline"}`}>
-              {checking ? "Checking" : connected ? "Connected" : "Offline"}
+              {checking ? "Loading" : "Runs in your browser"}
             </span>
           </div>
           <div className="system-line">
@@ -380,27 +378,13 @@ export function OverviewPage() {
             </span>
             <strong>CSV, XLSX, XLS</strong>
           </div>
-          {!connected ? (
-            <div className="connection-note">
-              <Info size={16} />
-              <div>
-                <strong>Connect to start processing</strong>
-                <p>Your Python server powers real model training and dataset analysis.</p>
-                <Button variant="link" size="sm" onClick={showConnection}>
-                  Connect backend
-                  <ArrowRight size={14} />
-                </Button>
-              </div>
+          <div className="connection-note">
+            <ShieldCheck size={16} />
+            <div>
+              <strong>Ready for genuine analysis</strong>
+              <p>Your datasets and results are saved privately to your account.</p>
             </div>
-          ) : (
-            <div className="connection-note">
-              <ShieldCheck size={16} />
-              <div>
-                <strong>Ready for genuine analysis</strong>
-                <p>Dataset files are private to this session and automatically expire.</p>
-              </div>
-            </div>
-          )}
+          </div>
         </section>
       </div>
       <div className="bottom-note">
@@ -418,14 +402,12 @@ export function OverviewPage() {
   );
 }
 export function UploadPage() {
-  const { apiUrl, session, connected, showConnection, maxUpload, setDataset, dataset, setError } =
-    useWorkspace();
+  const { uploadFile, maxUpload, dataset, setError } = useWorkspace();
   const [file, setFile] = useState<File | null>(null);
   const [drag, setDrag] = useState(false);
-  const [progress, setProgress] = useState<number | null>(null);
+  const [progress, setProgress] = useState<string | null>(null);
   const [error, setLocalError] = useState("");
   const input = useRef<HTMLInputElement>(null);
-  const abort = useRef<(() => void) | null>(null);
   const navigate = useNavigate();
   const choose = (f?: File) => {
     if (!f) return;
@@ -434,21 +416,17 @@ export function UploadPage() {
     setFile(validation ? null : f);
   };
   const upload = async () => {
-    if (!file || !connected) return;
+    if (!file) return;
     setLocalError("");
     setError("");
-    setProgress(0);
-    const operation = uploadDataset(apiUrl, session, file, setProgress);
-    abort.current = operation.cancel;
+    setProgress("Reading file");
     try {
-      const uploaded = await operation.promise;
-      setDataset(uploaded);
+      await uploadFile(file, setProgress);
       await navigate({ to: "/profiling" });
     } catch (e) {
       setLocalError(e instanceof Error ? e.message : "Upload failed.");
     } finally {
       setProgress(null);
-      abort.current = null;
     }
   };
   return (
@@ -508,23 +486,18 @@ export function UploadPage() {
                 <strong>{file.name}</strong>
                 <small>
                   {(file.size / 1024).toFixed(1)} KB{" "}
-                  {progress === 100 ? "· Inspecting dataset…" : ""}
+                  {progress ? `· ${progress}…` : ""}
                 </small>
               </div>
               <Button
                 size="icon"
                 variant="ghost"
-                aria-label={progress !== null ? "Cancel upload" : "Remove file"}
-                onClick={() => {
-                  if (abort.current) abort.current();
-                  else setFile(null);
-                }}
+                aria-label="Remove file"
+                disabled={progress !== null}
+                onClick={() => setFile(null)}
               >
                 <X />
               </Button>
-              {progress !== null && (
-                <progress value={progress} max={100} aria-label="Upload progress" />
-              )}
             </div>
           )}
           {error && (
@@ -537,9 +510,9 @@ export function UploadPage() {
               <ShieldCheck size={15} />
               Observed values stay untouched
             </span>
-            <Button onClick={upload} disabled={!file || !connected || progress !== null}>
+            <Button onClick={upload} disabled={!file || progress !== null}>
               {progress !== null ? <Loader2 className="animate-spin" /> : <ArrowRight />}
-              {progress !== null ? `Uploading ${progress}%` : "Upload & profile"}
+              {progress ?? "Upload & profile"}
             </Button>
           </div>
           {dataset && (
@@ -570,8 +543,8 @@ export function UploadPage() {
             },
             {
               icon: ShieldCheck,
-              title: "Private to your session",
-              text: "Files expire automatically. No permanent storage by default.",
+              title: "Private to your account",
+              text: "Only you can see your files and results. Sign in from any computer to get them back.",
             },
           ].map((x) => (
             <div className="detail-item" key={x.title}>
@@ -585,16 +558,8 @@ export function UploadPage() {
           <div className="connection-note">
             <Info size={17} />
             <div>
-              <strong>{connected ? "Python server connected" : "Python server required"}</strong>
-              <p>
-                {connected
-                  ? "Your file will be inspected by pandas on the connected server."
-                  : "Start or deploy the provided Python service to analyse your file."}
-              </p>
-              <Button variant="link" size="sm" onClick={showConnection}>
-                {connected ? "Server settings" : "Connect backend"}
-                <ArrowUpRight />
-              </Button>
+              <strong>Nothing to install</strong>
+              <p>Your file is read and analysed right here in your browser, then saved to your account.</p>
             </div>
           </div>
         </aside>
@@ -639,25 +604,17 @@ function ProfileMetrics() {
   );
 }
 export function ProfilingPage() {
-  const { dataset, apiUrl, session, setError } = useWorkspace();
+  const { dataset, getPreview } = useWorkspace();
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("all");
   const [sort, setSort] = useState<"name" | "missing_pct">("missing_pct");
   const [ascending, setAscending] = useState(false);
   const [page, setPage] = useState(1);
   const [tab, setTab] = useState("columns");
-  const [preview, setPreview] = useState<{
-    rows: Record<string, unknown>[];
-    columns: string[];
-    total: number;
-    notice: string;
-  } | null>(null);
+  const [preview, setPreview] = useState<Preview | null>(null);
   useEffect(() => {
-    if (dataset && tab === "preview")
-      request<typeof preview>(apiUrl, session, `/api/datasets/${dataset.id}/preview?page=${page}`)
-        .then(setPreview)
-        .catch((e) => setError(e.message));
-  }, [dataset, apiUrl, session, tab, page, setError]);
+    if (dataset && tab === "preview") setPreview(getPreview(page));
+  }, [dataset, tab, page, getPreview]);
   if (!dataset)
     return (
       <>
@@ -1274,7 +1231,7 @@ export function ProcessingPage() {
       <PageHeading
         eyebrow="STEP 03 / REAL MODEL EXECUTION"
         title="Processing workspace"
-        subtitle="Live updates from your Python service. No simulated progress."
+        subtitle="Live updates from the analysis running in your browser. No simulated progress."
         action={
           job?.status === "completed" ? (
             <Button asChild>
@@ -1354,7 +1311,7 @@ export function ProcessingPage() {
             <section>
               <div className="section-heading">
                 <h2>Live processing log</h2>
-                <span>PYTHON OUTPUT</span>
+                <span>ENGINE OUTPUT</span>
               </div>
               <div className="processing-logs">
                 {job.logs.length ? (
@@ -1376,14 +1333,14 @@ export function ProcessingPage() {
   );
 }
 export function ResultsPage() {
-  const { results, job, apiUrl, session, setError, history, selectJob } = useWorkspace();
+  const { results, job, download: exportFile, setError, history, selectJob } = useWorkspace();
   const [detail, setDetail] = useState<ColumnResult | null>(null);
   const [downloading, setDownloading] = useState("");
   const download = async (f: "xlsx" | "csv" | "pdf") => {
     if (!job) return;
     setDownloading(f);
     try {
-      await downloadExport(apiUrl, session, job.id, f);
+      await exportFile(f);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Download failed.");
     } finally {
@@ -1400,7 +1357,7 @@ export function ResultsPage() {
         />
         <EmptyState
           title="Your results will appear here"
-          text="A completed Python processing job is required to show metrics and downloads."
+          text="A completed processing job is required to show metrics and downloads."
         />
         {history.some((j) => j.status === "completed") && (
           <div className="history-select">
@@ -1661,7 +1618,6 @@ export function ResultsPage() {
   );
 }
 export function AboutPage() {
-  const { showConnection } = useWorkspace();
   return (
     <>
       <PageHeading
@@ -1730,28 +1686,16 @@ export function AboutPage() {
         ))}
       </div>
       <section className="science-stack">
-        <h2>A genuine Python ML stack</h2>
+        <h2>Everything built in</h2>
         <div>
-          {[
-            "Python / FastAPI",
-            "scikit-learn / LASSO",
-            "pandas / NumPy",
-            "SciPy sparse",
-            "OpenPyXL",
-            "React / TypeScript",
-          ].map((s) => (
-            <span key={s}>{s}</span>
+          {["LASSO coordinate descent", "K-fold cross-validation", "CSV / Excel reading", "Excel & PDF export", "Private cloud storage", "React / TypeScript"].map((x) => (
+            <span key={x}>{x}</span>
           ))}
         </div>
         <p>
-          Python runs independently of this website. Source, environment configuration, tests, and
-          API documentation are included in the backend directory. For hosted use, deploy it to an
-          HTTPS Python host.
+          The analysis runs inside your browser, so nothing needs to be installed. Your files and
+          results are saved privately to your account so you can return to them later.
         </p>
-        <Button onClick={showConnection}>
-          Connect Python server
-          <ArrowUpRight />
-        </Button>
       </section>
     </>
   );

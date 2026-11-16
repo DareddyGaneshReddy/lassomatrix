@@ -2429,3 +2429,19 @@ progress::-moz-progress-bar {
     }
   }
 }
+
+.auth-screen {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 1.5rem;
+  background: var(--background);
+  color: var(--foreground);
+}
+.auth-screen .connection-modal { position: static; max-width: 26rem; width: 100%; display: grid; gap: 0.75rem; }
+.auth-providers { display: grid; gap: 0.5rem; }
+.auth-google { background: #ffffff; color: #1f1f1f; border: 1px solid #747775; }
+.auth-google:hover { background: #f2f2f2; color: #1f1f1f; }
+.auth-divider { display: flex; align-items: center; gap: 0.75rem; font-size: 0.75rem; color: var(--muted-foreground); }
+.auth-divider::before, .auth-divider::after { content: ""; flex: 1; height: 1px; background: var(--border); }
+.auth-form { display: grid; gap: 0.5rem; }
