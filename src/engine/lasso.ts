@@ -125,7 +125,7 @@ export function lasso(X: Float64Array, y: Float64Array, p: number, alpha: number
     let s = 0;
     for (let i = 0; i < n; i++) s += X[j * n + i]! ** 2;
     sq[j] = s / n;
-    if (w[j]) for (let i = 0; i < n; i++) r[i] -= X[j * n + i]! * w[j]!;
+    if (w[j]) for (let i = 0; i < n; i++) r[i] = r[i]! - X[j * n + i]! * w[j]!;
   }
   let yscale = 0;
   for (let i = 0; i < n; i++) yscale = Math.max(yscale, Math.abs(y[i]! - ybar));
