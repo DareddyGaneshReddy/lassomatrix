@@ -191,6 +191,9 @@ def execute_job(identifier, dataset, cfg):
     def update(stage, progress, message, results=None):
         with lock:
             job = jobs[identifier]
+            previous = job['stage']
+            if previous != stage and previous != 'Queued' and previous not in job['completed_stages']:
+                job['completed_stages'].append(previous)
             job.update(status='processing', stage=stage, progress=progress)
             job['logs'].append({'time': time.time(), 'message': message})
             if results is not None:
@@ -203,6 +206,7 @@ def execute_job(identifier, dataset, cfg):
         update('Excel export', 95, 'Writing CSV, Excel and PDF report.')
         result = export_files(output, result, DATA_DIR / identifier)
         with lock:
+            jobs[identifier]['completed_stages'].append('Excel export')
             jobs[identifier].update(status='completed', stage='Completed', progress=100, results=result,
                                     columns_processed=result['columns_processed'], values_imputed=result['imputed'])
             jobs[identifier]['logs'].append({'time': time.time(), 'message': 'Exports ready. Unresolved columns are recorded in the report.'})
@@ -221,7 +225,7 @@ def start_job(body: JobRequest, owner: str = Depends(session)):
         identifier = str(uuid.uuid4())
         jobs[identifier] = dict(id=identifier, owner=owner, dataset_id=body.dataset_id, name=dataset['name'],
                                created=time.time(), status='queued', stage='Queued', progress=0,
-                               logs=[], columns_processed=0, values_imputed=0)
+                               logs=[], completed_stages=[], columns_processed=0, values_imputed=0)
     executor.submit(execute_job, identifier, dataset, body.config)
     return {'id': identifier}
 

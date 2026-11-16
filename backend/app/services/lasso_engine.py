@@ -125,6 +125,7 @@ def run_imputation(original, cfg, update):
                     messages.append(f'{target}: too few samples for reliable held-out validation.')
                 update('LASSO model training', 25 + int(65 * idx / max(len(targets), 1)), f'Fitting final model for {target}', results)
                 fitted, converged, adjusted = fit_model(X_train, y_train, cfg)
+                update('Missing-value prediction', 28 + int(65 * idx / max(len(targets), 1)), f'Predicting missing target cells for {target}', results)
                 predicted = fitted.predict(X.loc[mask])
                 if not np.isfinite(predicted).all():
                     raise ValueError('Model returned nonfinite predictions.')
