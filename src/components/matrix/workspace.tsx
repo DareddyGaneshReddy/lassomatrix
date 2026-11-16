@@ -1,7 +1,5 @@
 import {
-  createContext,
   useCallback,
-  useContext,
   useEffect,
   useRef,
   useState,
@@ -34,6 +32,7 @@ import {
   RotateCw,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { WorkspaceContext, type Workspace } from "./workspace-context";
 import {
   defaultApiUrl,
   defaultConfig,
@@ -45,32 +44,6 @@ import {
   type Results,
 } from "@/services/matrix-api";
 
-interface Workspace {
-  apiUrl: string;
-  session: string;
-  connected: boolean;
-  checking: boolean;
-  maxUpload: number;
-  dataset: Dataset | null;
-  setDataset: (d: Dataset | null) => void;
-  config: ModelConfig;
-  setConfig: (c: ModelConfig) => void;
-  job: Job | null;
-  results: Results | null;
-  history: Job[];
-  error: string;
-  setError: (e: string) => void;
-  startJob: () => Promise<void>;
-  selectJob: (id: string) => Promise<void>;
-  refresh: () => Promise<void>;
-  showConnection: () => void;
-}
-const WorkspaceContext = createContext<Workspace | null>(null);
-export function useWorkspace() {
-  const value = useContext(WorkspaceContext);
-  if (!value) throw new Error("Workspace provider is required");
-  return value;
-}
 const nav = [
   { to: "/", label: "Overview", icon: LayoutDashboard },
   { to: "/upload", label: "Upload dataset", icon: Upload },

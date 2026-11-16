@@ -35,7 +35,7 @@ import {
 } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Button } from "@/components/ui/button";
-import { useWorkspace } from "./workspace";
+import { useWorkspace } from "./workspace-context";
 import {
   defaultConfig,
   downloadExport,

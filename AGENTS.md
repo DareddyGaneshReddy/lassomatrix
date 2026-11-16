@@ -31,6 +31,7 @@ use the editor.
 
 ## Application architecture
 - Keep navigation in TanStack file routes and shared workflow state in a browser-safe React provider; the hosted frontend keeps its supported framework.
+- Define workspace context and its consumer hook in a separate non-component module; preview refresh must not recreate context inside the provider component module.
 - Run all dataset processing in the independent `backend/` FastAPI service, never in JavaScript or the hosted Worker; scikit-learn requires a Python host.
 - Use session-scoped, expiring external-service storage and fetch downloads with the session header; datasets must not be publicly retrievable.
 - Select alpha using cross-validation of the complete preprocessing/LASSO pipeline; fitting preprocessing before validation leaks held-out information.
