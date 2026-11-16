@@ -91,8 +91,8 @@ export interface Job {
   logs: { time: number; message: string }[];
   columns_processed: number;
   values_imputed: number;
-  error?: string;
-  results?: Results;
+  error?: string | undefined;
+  results?: Results | undefined;
 }
 export const defaultConfig: ModelConfig = {
   alpha: 0.01,

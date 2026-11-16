@@ -141,7 +141,7 @@ export function lasso(X: Float64Array, y: Float64Array, p: number, alpha: number
       const next = Math.sign(rho) * Math.max(Math.abs(rho) - alpha, 0) / sq[j]!;
       if (next !== old) {
         const d = next - old;
-        for (let i = 0; i < n; i++) r[i] -= X[j * n + i]! * d;
+        for (let i = 0; i < n; i++) r[i] = r[i]! - X[j * n + i]! * d;
         w[j] = next;
         maxDelta = Math.max(maxDelta, Math.abs(d));
       }
@@ -156,7 +156,7 @@ export function predict(X: Float64Array, n: number, fit: LassoFit) {
   const out = new Float64Array(n).fill(fit.b);
   for (let j = 0; j < fit.w.length; j++) {
     const c = fit.w[j]!;
-    if (c) for (let i = 0; i < n; i++) out[i] += X[j * n + i]! * c;
+    if (c) for (let i = 0; i < n; i++) out[i] = out[i]! + X[j * n + i]! * c;
   }
   return out;
 }
@@ -195,7 +195,7 @@ export function fitModel(rows: Cell[][], y: Float64Array, predictors: Predictor[
         const pred = predict(Xte, te.length, fit);
         let mse = 0;
         te.forEach((i, k) => (mse += (pred[k]! - y[i]!) ** 2));
-        errors[a] += mse / te.length / folds;
+        errors[a] = errors[a]! + mse / te.length / folds;
       }
     }
     let best = 0;
