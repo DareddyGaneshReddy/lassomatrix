@@ -1302,7 +1302,7 @@ export function ProcessingPage() {
                         )}
                       </span>
                       <strong>{s}</strong>
-                      {current && <span className="status-label">Running</span>}
+                      {current && job.status !== "completed" && <span className="status-label">Running</span>}
                     </div>
                   );
                 })}

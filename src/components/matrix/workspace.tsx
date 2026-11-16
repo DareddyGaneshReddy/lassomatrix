@@ -213,6 +213,20 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     try { await loadTable(j.dataset_id); } catch { /* dataset metadata optional for results */ }
   }, [loadTable]);
 
+  // After a reload or a new sign-in, reopen the most recent saved job (or dataset).
+  const restored = useRef(false);
+  useEffect(() => {
+    if (!user || restored.current) return;
+    restored.current = true;
+    void (async () => {
+      const { data: jobs } = await supabase.from("jobs").select("id").eq("status", "completed").order("created_at", { ascending: false }).limit(1);
+      if (table.current) return;
+      if (jobs?.[0]) return selectJob(jobs[0].id);
+      const { data: ds } = await supabase.from("datasets").select("id").order("created_at", { ascending: false }).limit(1);
+      if (ds?.[0] && !table.current) await loadTable(ds[0].id).catch(() => {});
+    })();
+  }, [user, selectJob, loadTable]);
+
   const download = async (format: "xlsx" | "csv" | "pdf") => {
     if (!job || !results) throw new Error("No completed job selected.");
     const base = (dataset?.name ?? "dataset").replace(/\.[^.]+$/, "");
@@ -234,7 +248,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const signOut = async () => {
     worker.current?.terminate();
     await supabase.auth.signOut();
-    table.current = null; output.current = null;
+    table.current = null; output.current = null; restored.current = false;
     setDataset(null); setJob(null); setResults(null); setHistory([]);
   };
 
