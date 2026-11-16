@@ -28,3 +28,9 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Application architecture
+- Keep navigation in TanStack file routes and shared workflow state in a browser-safe React provider; the hosted frontend keeps its supported framework.
+- Run all dataset processing in the independent `backend/` FastAPI service, never in JavaScript or the hosted Worker; scikit-learn requires a Python host.
+- Use session-scoped, expiring external-service storage and fetch downloads with the session header; datasets must not be publicly retrievable.
+- Select alpha using cross-validation of the complete preprocessing/LASSO pipeline; fitting preprocessing before validation leaks held-out information.

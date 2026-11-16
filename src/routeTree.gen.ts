@@ -10,33 +10,128 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AboutRouteImport } from './routes/about'
+import { Route as ConfigurationRouteImport } from './routes/configuration'
+import { Route as PreprocessingRouteImport } from './routes/preprocessing'
+import { Route as ProcessingRouteImport } from './routes/processing'
+import { Route as ProfilingRouteImport } from './routes/profiling'
+import { Route as ResultsRouteImport } from './routes/results'
+import { Route as UploadRouteImport } from './routes/upload'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AboutRoute = AboutRouteImport.update({
+  id: '/about',
+  path: '/about',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ConfigurationRoute = ConfigurationRouteImport.update({
+  id: '/configuration',
+  path: '/configuration',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PreprocessingRoute = PreprocessingRouteImport.update({
+  id: '/preprocessing',
+  path: '/preprocessing',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ProcessingRoute = ProcessingRouteImport.update({
+  id: '/processing',
+  path: '/processing',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ProfilingRoute = ProfilingRouteImport.update({
+  id: '/profiling',
+  path: '/profiling',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ResultsRoute = ResultsRouteImport.update({
+  id: '/results',
+  path: '/results',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const UploadRoute = UploadRouteImport.update({
+  id: '/upload',
+  path: '/upload',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/about': typeof AboutRoute
+  '/configuration': typeof ConfigurationRoute
+  '/preprocessing': typeof PreprocessingRoute
+  '/processing': typeof ProcessingRoute
+  '/profiling': typeof ProfilingRoute
+  '/results': typeof ResultsRoute
+  '/upload': typeof UploadRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/about': typeof AboutRoute
+  '/configuration': typeof ConfigurationRoute
+  '/preprocessing': typeof PreprocessingRoute
+  '/processing': typeof ProcessingRoute
+  '/profiling': typeof ProfilingRoute
+  '/results': typeof ResultsRoute
+  '/upload': typeof UploadRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/about': typeof AboutRoute
+  '/configuration': typeof ConfigurationRoute
+  '/preprocessing': typeof PreprocessingRoute
+  '/processing': typeof ProcessingRoute
+  '/profiling': typeof ProfilingRoute
+  '/results': typeof ResultsRoute
+  '/upload': typeof UploadRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/'
+  fullPaths:
+    | '/'
+    | '/about'
+    | '/configuration'
+    | '/preprocessing'
+    | '/processing'
+    | '/profiling'
+    | '/results'
+    | '/upload'
   fileRoutesByTo: FileRoutesByTo
-  to: '/'
-  id: '__root__' | '/'
+  to:
+    | '/'
+    | '/about'
+    | '/configuration'
+    | '/preprocessing'
+    | '/processing'
+    | '/profiling'
+    | '/results'
+    | '/upload'
+  id:
+    | '__root__'
+    | '/'
+    | '/about'
+    | '/configuration'
+    | '/preprocessing'
+    | '/processing'
+    | '/profiling'
+    | '/results'
+    | '/upload'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AboutRoute: typeof AboutRoute
+  ConfigurationRoute: typeof ConfigurationRoute
+  PreprocessingRoute: typeof PreprocessingRoute
+  ProcessingRoute: typeof ProcessingRoute
+  ProfilingRoute: typeof ProfilingRoute
+  ResultsRoute: typeof ResultsRoute
+  UploadRoute: typeof UploadRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -48,11 +143,67 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/about': {
+      id: '/about'
+      path: '/about'
+      fullPath: '/about'
+      preLoaderRoute: typeof AboutRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/configuration': {
+      id: '/configuration'
+      path: '/configuration'
+      fullPath: '/configuration'
+      preLoaderRoute: typeof ConfigurationRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/preprocessing': {
+      id: '/preprocessing'
+      path: '/preprocessing'
+      fullPath: '/preprocessing'
+      preLoaderRoute: typeof PreprocessingRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/processing': {
+      id: '/processing'
+      path: '/processing'
+      fullPath: '/processing'
+      preLoaderRoute: typeof ProcessingRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/profiling': {
+      id: '/profiling'
+      path: '/profiling'
+      fullPath: '/profiling'
+      preLoaderRoute: typeof ProfilingRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/results': {
+      id: '/results'
+      path: '/results'
+      fullPath: '/results'
+      preLoaderRoute: typeof ResultsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/upload': {
+      id: '/upload'
+      path: '/upload'
+      fullPath: '/upload'
+      preLoaderRoute: typeof UploadRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AboutRoute: AboutRoute,
+  ConfigurationRoute: ConfigurationRoute,
+  PreprocessingRoute: PreprocessingRoute,
+  ProcessingRoute: ProcessingRoute,
+  ProfilingRoute: ProfilingRoute,
+  ResultsRoute: ResultsRoute,
+  UploadRoute: UploadRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
