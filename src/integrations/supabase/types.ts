@@ -20,16 +20,17 @@ export type Database = {
           file_path: string
           id: string
           name: string
-          profile: Json
+          profile: NonNullable<Json>
           size: number
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           file_path: string
           id?: string
           name: string
-          profile: Json
+          profile: NonNullable<Json>
           size: number
           user_id?: string
         }
@@ -38,7 +39,7 @@ export type Database = {
           file_path?: string
           id?: string
           name?: string
-          profile?: Json
+          profile?: NonNullable<Json>
           size?: number
           user_id?: string
         }
@@ -46,25 +47,26 @@ export type Database = {
       }
       jobs: {
         Row: {
-          config: Json
+          config: NonNullable<Json>
           created_at: string
           dataset_id: string
           error: string | null
           id: string
-          logs: Json
+          logs: NonNullable<Json>
           name: string
           output_path: string | null
           results: Json | null
           status: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
-          config: Json
+          config: NonNullable<Json>
           created_at?: string
           dataset_id: string
           error?: string | null
           id?: string
-          logs?: Json
+          logs?: NonNullable<Json>
           name: string
           output_path?: string | null
           results?: Json | null
@@ -72,12 +74,12 @@ export type Database = {
           user_id?: string
         }
         Update: {
-          config?: Json
+          config?: NonNullable<Json>
           created_at?: string
           dataset_id?: string
           error?: string | null
           id?: string
-          logs?: Json
+          logs?: NonNullable<Json>
           name?: string
           output_path?: string | null
           results?: Json | null
