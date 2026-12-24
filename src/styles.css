@@ -1115,6 +1115,92 @@
 .notice button {
   margin-left: auto;
 }
+.eval-section {
+  margin-bottom: 8px;
+}
+.explain-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 15px;
+}
+.explain-grid strong {
+  color: var(--foreground);
+}
+.charts-three {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 28px;
+  margin: 30px 0 0;
+}
+.charts-three > section {
+  min-width: 0;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 14px;
+}
+.chart-caption,
+.chart-empty {
+  font-size: 10px;
+  line-height: 1.7;
+  color: var(--muted-foreground);
+  margin-top: 10px;
+  white-space: normal;
+}
+.chart-empty {
+  padding: 60px 0;
+  text-align: center;
+}
+.section-heading.sub {
+  margin-top: 26px;
+}
+td.best-cell {
+  color: var(--success);
+  font-weight: 650;
+}
+td.worse-cell {
+  color: var(--warning);
+}
+td.status-cell small {
+  display: block;
+  white-space: normal;
+  min-width: 220px;
+  max-width: 340px;
+  margin-top: 5px;
+  color: var(--muted-foreground);
+  line-height: 1.5;
+}
+.verdict {
+  font-size: 12px;
+  line-height: 1.8;
+  margin: 4px 0 16px;
+  padding-left: 16px;
+  list-style: disc;
+}
+.verdict li::marker {
+  color: var(--primary);
+}
+.profile-charts.flush {
+  margin: 0;
+}
+.detail-metrics.wide {
+  align-content: start;
+}
+.column-modal {
+  max-width: 620px;
+}
+@media (min-width: 1151px) {
+  .metrics-grid.five {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+  .metrics-grid.five .metric-value {
+    font-size: 24px;
+  }
+}
+@media (max-width: 1150px) {
+  .charts-three,
+  .explain-grid {
+    grid-template-columns: 1fr;
+  }
+}
 .profile-charts {
   display: grid;
   grid-template-columns: 1fr 1fr;

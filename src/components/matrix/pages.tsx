@@ -42,6 +42,7 @@ import {
   type Preview,
   type ColumnResult,
 } from "@/services/matrix-api";
+import { ColumnComparison, EvaluationSections, num } from "./evaluation";
 import matrixImage from "@/assets/matrix-network.jpg";
 
 const format = (n: number | null | undefined) =>
@@ -1051,7 +1052,10 @@ export function ConfigurationPage() {
     config.validation_pct < 5 ||
     config.validation_pct > 40 ||
     config.feature_threshold < 0 ||
-    config.feature_threshold > 1;
+    config.feature_threshold > 1 ||
+    !Number.isInteger(config.knn_k ?? 5) ||
+    (config.knn_k ?? 5) < 1 ||
+    (config.knn_k ?? 5) > 50;
   return (
     <>
       <PageHeading
@@ -1142,6 +1146,14 @@ export function ConfigurationPage() {
                 max: 1,
                 step: 0.000001,
               },
+              {
+                key: "knn_k",
+                label: "KNN neighbours (comparison baseline)",
+                help: "Nearest rows averaged by the KNN method LASSO is compared with.",
+                min: 1,
+                max: 50,
+                step: 1,
+              },
             ].map((f) => (
               <div className="config-field" key={f.key}>
                 <label htmlFor={f.key}>{f.label}</label>
@@ -1153,7 +1165,7 @@ export function ConfigurationPage() {
                   max={f.max}
                   step={f.step}
                   disabled={f.disabled}
-                  value={config[f.key as keyof typeof config] as number}
+                  value={(config[f.key as keyof typeof config] as number | undefined) ?? 5}
                   onChange={(e) => setConfig({ ...config, [f.key]: Number(e.target.value) })}
                 />
                 <small>{f.help}</small>
@@ -1427,6 +1439,7 @@ export function ResultsPage() {
           icon={BrainCircuit}
         />
       </div>
+      <EvaluationSections results={results} />
       <div className="profile-charts">
         <section>
           <div className="section-heading">
@@ -1493,6 +1506,8 @@ export function ResultsPage() {
                 <th>Alpha</th>
                 <th>MAE</th>
                 <th>RMSE</th>
+                <th>NRMSE</th>
+                <th>R²</th>
                 <th>Status</th>
                 <th />
               </tr>
@@ -1511,6 +1526,8 @@ export function ResultsPage() {
                   <td>{format(r.alpha)}</td>
                   <td>{format(r.mae)}</td>
                   <td>{format(r.rmse)}</td>
+                  <td>{r.nrmse == null ? "—" : num(r.nrmse)}</td>
+                  <td>{r.r2 == null ? "—" : num(r.r2)}</td>
                   <td>
                     <span className={`status-label ${r.status}`}>{r.status}</span>
                   </td>
@@ -1536,7 +1553,7 @@ export function ResultsPage() {
       <div className="export-band">
         <div>
           <h2>Take your analysis forward</h2>
-          <p>Full dataset structure preserved. Processing summary included in Excel.</p>
+          <p>Full dataset structure preserved. The Excel file includes every evaluation table above.</p>
         </div>
         <div className="flex flex-wrap gap-3">
           {(["xlsx", "csv", "pdf"] as const).map((f) => (
@@ -1559,7 +1576,7 @@ export function ResultsPage() {
       {detail && (
         <div className="modal-backdrop">
           <section
-            className="connection-modal"
+            className="connection-modal column-modal"
             role="dialog"
             aria-modal="true"
             aria-labelledby="column-detail"
@@ -1607,6 +1624,7 @@ export function ResultsPage() {
                 <p>No nonzero predictors selected or no regression was fitted.</p>
               )}
             </div>
+            <ColumnComparison column={detail} evaluation={results.evaluation} />
             <small>
               Displays at most 100 predictors; selection threshold{" "}
               {results.parameters.feature_threshold}.
@@ -1676,7 +1694,7 @@ export function AboutPage() {
           },
           {
             title: "06 · Export the complete dataset",
-            text: "Download Excel with a Processing Summary, cleaned CSV, and a PDF report. Original observed values, rows, column names, and order are preserved.",
+            text: "Download Excel with the method comparison and evaluation sheets, cleaned CSV, and a PDF report. Original observed values, rows, column names, and order are preserved.",
           },
         ].map((x) => (
           <section key={x.title}>

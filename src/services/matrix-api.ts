@@ -45,6 +45,93 @@ export interface ModelConfig {
   feature_threshold: number;
   categorical: "most_frequent" | "constant" | "leave";
   category_value: string;
+  knn_k: number;
+}
+export interface MethodMetrics {
+  mae: number | null;
+  rmse: number | null;
+  nrmse: number | null;
+  r2: number | null;
+}
+export type EvalStatus = "completed" | "partial" | "failed" | "unavailable";
+/** Overall numerical score of one method. mae and rmse are in standard-deviation units. */
+export interface MethodScore extends MethodMetrics {
+  key: string;
+  method: string;
+  seconds: number | null;
+  status: EvalStatus;
+  note: string;
+  columns_evaluated: number;
+  samples: number;
+}
+/** One numerical column of the masked experiment. mae and rmse are in the column's own units. */
+export interface NumericTargetEval {
+  column: string;
+  validation_samples: number;
+  training_samples: number;
+  sd: number;
+  range: number;
+  methods: Record<string, MethodMetrics & { error?: string }>;
+}
+export interface ClassMetrics {
+  accuracy: number | null;
+  precision: number | null;
+  recall: number | null;
+  f1: number | null;
+}
+export interface CategoricalScore extends ClassMetrics {
+  key: string;
+  method: string;
+  seconds: number | null;
+  status: EvalStatus;
+  note: string;
+  columns_evaluated: number;
+  samples: number;
+}
+export interface CategoricalTargetEval {
+  column: string;
+  validation_samples: number;
+  training_samples: number;
+  classes: number;
+  methods: Record<string, ClassMetrics & { error?: string }>;
+}
+export interface Improvement {
+  baseline: string;
+  mae: number | null;
+  rmse: number | null;
+  nrmse: number | null;
+  /** Proposed method time divided by baseline time. */
+  time_ratio: number | null;
+}
+export interface FeatureSelection {
+  models: number;
+  total: number;
+  selected: number;
+  excluded: number;
+  selected_pct: number | null;
+  alpha_min: number | null;
+  alpha_max: number | null;
+  auto_alpha: boolean;
+  folds: number;
+  stability: number | null;
+  stability_models: number;
+  per_column: { column: string; total: number; selected: number; alpha: number; stability: number | null }[];
+}
+export interface Evaluation {
+  seed: number;
+  validation_pct: number;
+  knn_k: number;
+  masked_numerical: number;
+  masked_categorical: number;
+  numerical: MethodScore[];
+  numerical_targets: NumericTargetEval[];
+  categorical: CategoricalScore[];
+  categorical_targets: CategoricalTargetEval[];
+  skipped: { column: string; reason: string }[];
+  improvements: Improvement[];
+  feature_selection: FeatureSelection;
+  total_seconds: number;
+  reconstruction_seconds: number;
 }
 export interface ColumnResult {
   column: string;
@@ -58,6 +145,8 @@ export interface ColumnResult {
   rmse: number | null;
   r2: number | null;
   validation_samples: number;
+  nrmse?: number | null;
+  total_features?: number;
   converged: boolean | null;
   status: string;
   reason: string;
@@ -78,6 +167,8 @@ export interface Results {
   operations: string[];
   parameters: ModelConfig;
   processed_at: string;
+  /** Absent on jobs processed before the comparison experiment existed. */
+  evaluation?: Evaluation;
 }
 export interface Job {
   id: string;
@@ -104,6 +195,7 @@ export const defaultConfig: ModelConfig = {
   feature_threshold: 0.000001,
   categorical: "most_frequent",
   category_value: "Missing",
+  knn_k: 5,
 };
 export function validateFile(file: Pick<File, "name" | "size">, limitMB = 50) {
   if (!/\.(csv|xlsx|xls)$/i.test(file.name)) return "Choose a CSV, XLSX, or XLS file.";

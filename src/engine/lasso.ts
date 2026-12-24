@@ -1,4 +1,5 @@
 import type { ColumnResult, ModelConfig, Results } from "@/services/matrix-api";
+import { runEvaluation } from "./evaluate";
 import { columnValues, kindOf, type Kind } from "./profile";
 import type { Cell, Table } from "./types";
 
@@ -25,7 +26,7 @@ export function shuffle(n: number, seed = 42) {
   return a;
 }
 
-interface Predictor { col: number; kind: Kind; name: string }
+export interface Predictor { col: number; kind: Kind; name: string }
 interface Prep {
   numeric: { col: number; name: string; median: number }[];
   categorical: { col: number; name: string; mode: string; levels: string[] }[];
@@ -34,7 +35,7 @@ interface Prep {
   scale: Float64Array;
 }
 
-const finite = (v: Cell): v is number => typeof v === "number" && Number.isFinite(v);
+export const finite = (v: Cell): v is number => typeof v === "number" && Number.isFinite(v);
 
 /** Preprocessing is fitted on the rows passed in only (a training fold), never on held-out rows. */
 export function fitPrep(rows: Cell[][], predictors: Predictor[]): Prep {
@@ -163,7 +164,7 @@ export function predict(X: Float64Array, n: number, fit: LassoFit) {
 
 export const ALPHAS = Array.from({ length: 12 }, (_, k) => 10 ** (-4 + (6 * k) / 11));
 
-interface Pipeline { prep: Prep; fit: LassoFit; alpha: number }
+export interface Pipeline { prep: Prep; fit: LassoFit; alpha: number }
 
 function fitPipeline(rows: Cell[][], y: Float64Array, predictors: Predictor[], alpha: number, cfg: ModelConfig, warm?: Float64Array): Pipeline {
   const prep = fitPrep(rows, predictors);
@@ -209,6 +210,35 @@ function predictRows(m: Pipeline, rows: Cell[][]) {
   return predict(design(m.prep, rows), rows.length, m.fit);
 }
 
+/** Predictors on their original scale whose coefficient clears the reporting threshold. */
+export function selectedFeatures(m: Pipeline, threshold: number) {
+  const chosen: { name: string; coefficient: number }[] = [];
+  m.fit.w.forEach((c, j) => {
+    if (Math.abs(c) > threshold) chosen.push({ name: m.prep.names[j]!, coefficient: c / (m.prep.scale[j] || 1) });
+  });
+  return chosen.sort((a, b) => Math.abs(b.coefficient) - Math.abs(a.coefficient));
+}
+
+export function candidatePredictors(table: Table, kinds: Kind[]): Predictor[] {
+  return table.columns
+    .map((name, col) => ({ name, col, kind: kinds[col]! }))
+    .filter((p) => (p.kind === "numerical" || p.kind === "categorical") && new Set(table.rows.map((r) => r[p.col]).filter((v) => v !== null)).size > 1);
+}
+
+/** Fits the LASSO pipeline on rows where column t is observed and predicts its empty cells. */
+export function imputeNumeric(source: Cell[][], t: number, candidates: Predictor[], cfg: ModelConfig) {
+  const predictors = candidates.filter((p) => p.col !== t);
+  if (!predictors.length) throw new Error("No usable non-target predictors.");
+  const obsIdx = source.map((r, i) => (finite(r[t] ?? null) ? i : -1)).filter((i) => i >= 0);
+  if (obsIdx.length < 5) throw new Error("Insufficient finite observed targets: at least 5 required.");
+  const y = Float64Array.from(obsIdx, (i) => source[i]![t] as number);
+  const { model, adjusted } = fitModel(obsIdx.map((i) => source[i]!), y, predictors, cfg);
+  const missIdx = source.map((r, i) => (r[t] === null ? i : -1)).filter((i) => i >= 0);
+  const pred = predictRows(model, missIdx.map((i) => source[i]!));
+  if (!pred.every(Number.isFinite)) throw new Error("Model returned nonfinite predictions.");
+  return { missIdx, pred, model, adjusted };
+}
+
 export type Update = (stage: string, progress: number, message: string, partial?: ColumnResult[]) => void;
 
 export function runImputation(table: Table, cfg: ModelConfig, update: Update): { rows: Cell[][]; results: Results } {
@@ -220,18 +250,19 @@ export function runImputation(table: Table, cfg: ModelConfig, update: Update): {
   const messages = [
     "Original observations, rows and column order are preserved.",
     "Validation measures masked observed values, not the unknown true values of missing cells.",
+    "Single imputation: one completed dataset is produced. This is not statistical Multiple Imputation.",
   ];
   update("Data preprocessing", 15, "Predictors inspected; identifiers and date fields excluded.");
   const targets = table.columns.map((_, j) => j).filter((j) => source.some((r) => r[j] === null));
-  const candidates: Predictor[] = table.columns
-    .map((name, col) => ({ name, col, kind: kinds[col]! }))
-    .filter((p) => (p.kind === "numerical" || p.kind === "categorical") && new Set(source.map((r) => r[p.col]).filter((v) => v !== null)).size > 1);
+  const candidates = candidatePredictors(table, kinds);
+  const finalSelected = new Map<string, { names: Set<string>; all: string[]; alpha: number }>();
+  const started = performance.now();
   targets.forEach((t, idx) => {
     const name = table.columns[t]!;
     const kind = kinds[t]!;
     const mask = source.map((r) => r[t] === null);
     const missing = mask.filter(Boolean).length;
-    const step = (o: number) => 20 + o + Math.floor((65 * idx) / Math.max(targets.length, 1));
+    const step = (o: number) => 20 + o + Math.floor((40 * idx) / Math.max(targets.length, 1));
     const rec: ColumnResult = {
       column: name, kind, missing_before: missing, imputed: 0, missing_after: missing, selected_features: 0,
       alpha: null, mae: null, rmse: null, r2: null, validation_samples: 0, converged: null,
@@ -253,44 +284,16 @@ export function runImputation(table: Table, cfg: ModelConfig, update: Update): {
       } else if (kind !== "numerical") {
         throw new Error("Identifier/date column excluded; requires a domain-specific strategy.");
       } else {
-        const predictors = candidates.filter((p) => p.col !== t);
-        if (!predictors.length) throw new Error("No usable non-target predictors.");
-        const obsIdx = source.map((r, i) => (finite(r[t] ?? null) ? i : -1)).filter((i) => i >= 0);
-        if (obsIdx.length < 5) throw new Error("Insufficient finite observed targets: at least 5 required.");
-        const trainRows = obsIdx.map((i) => source[i]!);
-        const y = Float64Array.from(obsIdx, (i) => source[i]![t] as number);
-        update("Model validation", step(3), `Masking observed values for ${name}`, results);
-        const nVal = Math.max(1, Math.ceil((y.length * cfg.validation_pct) / 100));
-        if (y.length - nVal >= 4) {
-          const order = shuffle(y.length, 7);
-          const vIds = order.slice(0, nVal), tIds = order.slice(nVal);
-          const { model } = fitModel(tIds.map((i) => trainRows[i]!), Float64Array.from(tIds, (i) => y[i]!), predictors, cfg);
-          const pred = predictRows(model, vIds.map((i) => trainRows[i]!));
-          const truth = vIds.map((i) => y[i]!);
-          let ae = 0, se = 0;
-          truth.forEach((v, k) => { ae += Math.abs(v - pred[k]!); se += (v - pred[k]!) ** 2; });
-          const mean = truth.reduce((s, v) => s + v, 0) / truth.length;
-          const ss = truth.reduce((s, v) => s + (v - mean) ** 2, 0);
-          Object.assign(rec, { mae: ae / truth.length, rmse: Math.sqrt(se / truth.length), r2: truth.length > 1 && ss > 0 ? 1 - se / ss : null, validation_samples: nVal });
-          if (!model.fit.converged) messages.push(`${name}: validation convergence warning; metrics may be unreliable.`);
-        } else messages.push(`${name}: too few samples for reliable held-out validation.`);
-        update("LASSO model training", step(5), `Fitting final model for ${name}`, results);
-        const { model, adjusted } = fitModel(trainRows, y, predictors, cfg);
-        update("Missing-value prediction", step(8), `Predicting missing target cells for ${name}`, results);
-        const missRows = source.filter((_, i) => mask[i]);
-        const pred = predictRows(model, missRows);
-        if (!pred.every(Number.isFinite)) throw new Error("Model returned nonfinite predictions.");
-        let k = 0;
-        mask.forEach((m, i) => m && (output[i]![t] = pred[k++]!));
-        // coefficients reported on the original feature scale
-        const chosen: { name: string; coefficient: number }[] = [];
-        model.fit.w.forEach((c, j) => {
-          if (Math.abs(c) > cfg.feature_threshold) chosen.push({ name: model.prep.names[j]!, coefficient: c / (model.prep.scale[j] || 1) });
-        });
-        chosen.sort((a, b) => Math.abs(b.coefficient) - Math.abs(a.coefficient));
+        update("LASSO model training", step(3), `Fitting final model for ${name}`, results);
+        const { missIdx, pred, model, adjusted } = imputeNumeric(source, t, candidates, cfg);
+        update("Missing-value prediction", step(5), `Predicting missing target cells for ${name}`, results);
+        missIdx.forEach((i, k) => (output[i]![t] = pred[k]!));
+        const chosen = selectedFeatures(model, cfg.feature_threshold);
+        finalSelected.set(name, { names: new Set(chosen.map((c) => c.name)), all: model.prep.names, alpha: model.alpha });
         const ok = model.fit.converged;
         Object.assign(rec, {
-          imputed: missing, missing_after: 0, selected_features: chosen.length, alpha: model.alpha, converged: ok,
+          imputed: missing, missing_after: 0, selected_features: chosen.length, total_features: model.prep.names.length,
+          alpha: model.alpha, converged: ok,
           status: ok ? "completed" : "warning", reason: ok ? "LASSO numerical imputation." : "LASSO fitted with convergence warnings.",
           features: chosen.slice(0, 100),
         });
@@ -302,6 +305,16 @@ export function runImputation(table: Table, cfg: ModelConfig, update: Update): {
     }
     results.push(rec);
   });
+  const reconstruction = (performance.now() - started) / 1000;
+  update("Model validation", 62, "Hiding known values to compare Mean, Median, KNN, Iterative and LASSO.", results);
+  const { evaluation, lasso: validated } = runEvaluation(table, kinds, candidates, cfg, finalSelected, (progress, message) =>
+    update("Model validation", progress, message, results));
+  evaluation.reconstruction_seconds = reconstruction;
+  for (const rec of results) {
+    const v = validated.get(rec.column);
+    if (v) Object.assign(rec, v);
+  }
+  for (const s of evaluation.skipped) messages.push(`${s.column}: not validated — ${s.reason}`);
   update("Dataset reconstruction", 90, "Verifying observed values and dataset structure.", results);
   for (let i = 0; i < n; i++)
     for (let j = 0; j < table.columns.length; j++)
@@ -324,6 +337,7 @@ export function runImputation(table: Table, cfg: ModelConfig, update: Update): {
         "No rows or columns deleted",
       ],
       processed_at: new Date().toISOString(),
+      evaluation,
     },
   };
 }
